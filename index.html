@@ -1,0 +1,2096 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AgroCompacta GPS — Medición Georreferenciada de Compactación</title>
+
+    <!-- Metadatos para instalar en pantalla de inicio (Android / iPhone / PC) -->
+    <meta name="theme-color" content="#064e3b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="AgroCompacta">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%23064e3b'/%3E%3Ccircle cx='256' cy='210' r='90' fill='none' stroke='%2334d399' stroke-width='28'/%3E%3Ccircle cx='256' cy='210' r='28' fill='%2334d399'/%3E%3Cpath d='M120 355h272M155 405h202' stroke='%23a7f3d0' stroke-width='26' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%23064e3b'/%3E%3Ccircle cx='256' cy='210' r='90' fill='none' stroke='%2334d399' stroke-width='28'/%3E%3Ccircle cx='256' cy='210' r='28' fill='%2334d399'/%3E%3Cpath d='M120 355h272M155 405h202' stroke='%23a7f3d0' stroke-width='26' stroke-linecap='round'/%3E%3C/svg%3E">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Leaflet CSS & JS (Mapas Satelitales y GPS) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Chart.js (Gráficos de Perfil de Suelo) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Asegurar que el mapa ocupe el contenedor correctamente */
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 10;
+        }
+
+        /* Estilo de etiquetas personalizadas en Leaflet */
+        .custom-point-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9999px;
+            border: 2.5px solid #ffffff;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 11px;
+            transition: transform 0.15s ease;
+        }
+        .custom-point-marker:hover {
+            transform: scale(1.15);
+        }
+
+        .vertex-marker {
+            background: #ffffff;
+            border: 3px solid #059669;
+            border-radius: 50%;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        /* Ocultar scrollbar en barras horizontales */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Estilos de impresión para Reporte Agronómico PDF */
+        @media print {
+            header, nav, #mobile-nav, .no-print {
+                display: none !important;
+            }
+            body {
+                background: white !important;
+            }
+            .print-only {
+                display: block !important;
+            }
+            .tab-section {
+                display: block !important;
+                page-break-inside: avoid;
+                margin-bottom: 20px;
+            }
+            #map-container-wrapper {
+                height: 400px !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- ==================== HEADER PRINCIPAL ==================== -->
+    <header class="bg-emerald-900 text-white shadow-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <!-- Logo y Título -->
+            <div class="flex items-center gap-2.5">
+                <div class="bg-emerald-500/20 border border-emerald-400/40 p-2 rounded-xl">
+                    <i class="fa-solid fa-layer-group text-emerald-300 text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-base sm:text-lg leading-tight tracking-tight">AgroCompacta GPS</h1>
+                    <p class="text-[11px] text-emerald-200 hidden sm:block">Mapeo Agronómico de Compactación de Suelos</p>
+                </div>
+            </div>
+
+            <!-- Selector de Parcela Activa -->
+            <div class="flex items-center gap-2 flex-1 sm:flex-initial justify-end max-w-md">
+                <div class="relative flex-1 sm:w-56">
+                    <select id="parcel-selector" class="w-full bg-emerald-800/90 hover:bg-emerald-800 text-white text-sm font-medium rounded-xl pl-3 pr-8 py-2 border border-emerald-600/60 focus:outline-none focus:ring-2 focus:ring-emerald-400 appearance-none cursor-pointer truncate">
+                        <!-- Opciones generadas dinámicamente -->
+                    </select>
+                    <i class="fa-solid fa-chevron-down text-emerald-300 text-xs absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                </div>
+                <button onclick="openParcelModal()" title="Gestionar o Crear Parcela" class="bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-semibold px-3 py-2 rounded-xl text-sm flex items-center gap-1.5 transition shadow-sm shrink-0">
+                    <i class="fa-solid fa-plus"></i>
+                    <span class="hidden md:inline">Parcela</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Navegación Desktop -->
+        <nav class="hidden md:block bg-emerald-950/60 border-t border-emerald-800">
+            <div class="max-w-7xl mx-auto px-6 flex items-center justify-between">
+                <div class="flex gap-1">
+                    <button onclick="switchTab('map')" data-tab="map" class="nav-btn-desktop px-4 py-2.5 text-sm font-semibold border-b-2 border-emerald-400 text-white flex items-center gap-2 transition">
+                        <i class="fa-solid fa-map-location-dot"></i> Mapa Agronómico
+                    </button>
+                    <button onclick="switchTab('measure')" data-tab="measure" class="nav-btn-desktop px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-emerald-200 hover:text-white flex items-center gap-2 transition">
+                        <i class="fa-solid fa-crosshairs"></i> Cargar Medición
+                    </button>
+                    <button onclick="switchTab('analytics')" data-tab="analytics" class="nav-btn-desktop px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-emerald-200 hover:text-white flex items-center gap-2 transition">
+                        <i class="fa-solid fa-chart-line"></i> Perfil y Diagnóstico
+                    </button>
+                    <button onclick="switchTab('data')" data-tab="data" class="nav-btn-desktop px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-emerald-200 hover:text-white flex items-center gap-2 transition">
+                        <i class="fa-solid fa-table"></i> Datos y Exportar
+                    </button>
+                </div>
+                <div id="gps-header-status" class="text-xs text-emerald-200 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    <span>GPS listo para captura</span>
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <!-- ==================== CONTENIDO PRINCIPAL ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 pb-24 md:pb-8">
+
+        <!-- Banner de Impresión (Solo visible al imprimir PDF) -->
+        <div class="hidden print-only mb-6 border-b-2 border-emerald-700 pb-3">
+            <h1 class="text-2xl font-bold text-emerald-900">Reporte Agronómico de Compactación de Suelo</h1>
+            <p id="print-parcel-meta" class="text-sm text-slate-600 mt-1"></p>
+        </div>
+
+        <!-- ============================================================ -->
+        <!-- SECCIÓN 1: MAPA AGRONÓMICO INTERACTIVO                       -->
+        <!-- ============================================================ -->
+        <section id="tab-map" class="tab-section space-y-3">
+            <!-- Barra de controles del mapa -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3 no-print">
+                <!-- Selector de Profundidad para el Mapa -->
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Capa:</span>
+                    <select id="map-depth-filter" onchange="updateMapVisuals()" class="bg-slate-100 border border-slate-200 text-slate-800 text-sm font-semibold rounded-xl px-3 py-1.5 focus:ring-2 focus:ring-emerald-500 outline-none">
+                        <option value="max">Máxima del Perfil (0-50 cm)</option>
+                        <option value="d10">Superficial (0–10 cm)</option>
+                        <option value="d20">Subsuperficial (10–20 cm)</option>
+                        <option value="d30">Pie de Arado (20–30 cm)</option>
+                        <option value="d40">Profunda (30–40 cm)</option>
+                        <option value="d50">Muy Profunda (40–50 cm)</option>
+                    </select>
+
+                    <!-- Toggle Mapa de Zonificación IDW -->
+                    <label class="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl cursor-pointer select-none">
+                        <input type="checkbox" id="toggle-idw" checked onchange="updateMapVisuals()" class="w-4 h-4 accent-emerald-600 rounded">
+                        <span class="text-xs sm:text-sm font-semibold text-emerald-900">Zonificación (IDW)</span>
+                    </label>
+                </div>
+
+                <!-- Botones de Acción de Parcela y GPS -->
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button id="btn-draw-boundary" onclick="toggleDrawBoundary()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-draw-polygon text-emerald-600"></i>
+                        <span>Dibujar Límite</span>
+                    </button>
+                    <button onclick="centerOnUserGPS()" class="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition">
+                        <i class="fa-solid fa-location-crosshairs"></i>
+                        <span class="hidden sm:inline">Mi GPS</span>
+                    </button>
+                    <button onclick="fitParcelBounds()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition" title="Centrar en parcela">
+                        <i class="fa-solid fa-expand"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Barra flotante de Modo Dibujo de Parcela -->
+            <div id="draw-mode-banner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 shadow-sm no-print">
+                <div class="flex items-center gap-2 text-sm">
+                    <i class="fa-solid fa-pen-ruler text-amber-600 text-lg"></i>
+                    <div>
+                        <p class="font-bold">Modo Dibujo de Parcela Activo</p>
+                        <p class="text-xs text-amber-800">Toca o haz clic en el mapa para marcar los vértices del lote. Área estimada: <strong id="draw-area-preview">0.00 ha</strong></p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="undoBoundaryVertex()" class="bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-semibold px-3 py-1.5 rounded-xl">
+                        <i class="fa-solid fa-rotate-left"></i> Deshacer
+                    </button>
+                    <button onclick="saveDrawnBoundary()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded-xl shadow-sm">
+                        <i class="fa-solid fa-check"></i> Guardar Límite
+                    </button>
+                    <button onclick="cancelDrawBoundary()" class="bg-red-100 hover:bg-red-200 text-red-700 text-xs font-semibold px-3 py-1.5 rounded-xl">
+                        Cancelar
+                    </button>
+                </div>
+            </div>
+
+            <!-- Contenedor del Mapa + Leyenda -->
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+                <div id="map-container-wrapper" class="lg:col-span-3 relative bg-slate-200 rounded-2xl overflow-hidden shadow-md border border-slate-300 h-[62vh] min-h-[400px] lg:h-[68vh]">
+                    <div id="map"></div>
+
+                    <!-- Botón flotante rápido para agregar punto en móvil -->
+                    <button onclick="switchTab('measure')" class="no-print absolute bottom-5 right-4 z-[400] bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold px-4 py-3 rounded-2xl shadow-lg flex items-center gap-2 transition">
+                        <i class="fa-solid fa-plus text-lg"></i>
+                        <span class="text-sm">Nuevo Punto</span>
+                    </button>
+                </div>
+
+                <!-- Panel lateral de Resumen del Mapa y Leyenda -->
+                <div class="space-y-3">
+                    <!-- Ficha de Parcela Activa -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                        <div class="flex items-start justify-between gap-2">
+                            <div>
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Parcela Activa</span>
+                                <h2 id="info-parcel-name" class="text-lg font-bold text-slate-900 leading-tight">—</h2>
+                                <p id="info-parcel-crop" class="text-xs text-slate-500 mt-0.5">—</p>
+                            </div>
+                            <button onclick="openParcelModal(true)" class="no-print text-slate-400 hover:text-emerald-600 p-1.5 rounded-lg hover:bg-slate-100" title="Editar parcela">
+                                <i class="fa-solid fa-pen-to-square"></i>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-100">
+                            <div class="bg-slate-50 rounded-xl p-2.5">
+                                <p class="text-[11px] text-slate-500">Superficie</p>
+                                <p id="info-parcel-area" class="text-base font-bold text-slate-800">0.00 ha</p>
+                            </div>
+                            <div class="bg-slate-50 rounded-xl p-2.5">
+                                <p class="text-[11px] text-slate-500">Muestras GPS</p>
+                                <p id="info-parcel-points" class="text-base font-bold text-slate-800">0 pts</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Leyenda Agronómica -->
+                    <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Escala de Compactación</h3>
+                        <div class="space-y-2.5 text-xs">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-4 h-4 rounded-md bg-emerald-500 inline-block shadow-sm"></span>
+                                    <span class="font-semibold text-slate-700">Baja / Óptima</span>
+                                </div>
+                                <span class="text-slate-500 font-mono">&lt; 1500 kPa</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-4 h-4 rounded-md bg-amber-400 inline-block shadow-sm"></span>
+                                    <span class="font-semibold text-slate-700">Moderada</span>
+                                </div>
+                                <span class="text-slate-500 font-mono">1500–2500 kPa</span>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-4 h-4 rounded-md bg-red-500 inline-block shadow-sm"></span>
+                                    <span class="font-semibold text-slate-700">Alta / Crítica</span>
+                                </div>
+                                <span class="text-slate-500 font-mono">&gt; 2500 kPa</span>
+                            </div>
+                        </div>
+
+                        <!-- Control de Opacidad de Zonificación -->
+                        <div class="mt-4 pt-3 border-t border-slate-100 no-print">
+                            <div class="flex justify-between text-xs text-slate-500 mb-1">
+                                <span>Opacidad del mapa IDW</span>
+                                <span id="idw-opacity-label">60%</span>
+                            </div>
+                            <input type="range" id="idw-opacity" min="15" max="90" value="60" oninput="updateIdwOpacity(this.value)" class="w-full accent-emerald-600 cursor-pointer">
+                        </div>
+
+                        <p class="text-[11px] text-slate-400 mt-3 leading-relaxed">
+                            <i class="fa-solid fa-circle-info text-emerald-500"></i> Valores &gt; 2000–2500 kPa (~300–360 PSI) restringen el crecimiento radicular en la mayoría de los cultivos extensivos.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- SECCIÓN 2: CARGA MANUAL DE MEDICIÓN (PENETRÓMETRO + GPS)     -->
+        <!-- ============================================================ -->
+        <section id="tab-measure" class="tab-section hidden max-w-2xl mx-auto space-y-4">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+                    <div>
+                        <h2 id="form-title" class="text-lg font-bold text-slate-900">Nueva Medición de Penetrómetro</h2>
+                        <p class="text-xs text-slate-500">Captura la ubicación GPS e ingresa las lecturas por profundidad.</p>
+                    </div>
+                    <button type="button" id="btn-cancel-edit" onclick="resetMeasurementForm()" class="hidden text-xs font-semibold text-red-600 bg-red-50 px-3 py-1.5 rounded-xl">
+                        Cancelar Edición
+                    </button>
+                </div>
+
+                <form id="measurement-form" onsubmit="saveMeasurement(event)" class="space-y-5">
+                    <input type="hidden" id="edit-point-id" value="">
+
+                    <!-- Bloque 1: Ubicación GPS -->
+                    <div class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-sm font-bold text-emerald-900 flex items-center gap-2">
+                                <i class="fa-solid fa-satellite-dish text-emerald-600"></i> Ubicación Georreferenciada
+                            </span>
+                            <span id="gps-accuracy-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600">
+                                Sin captura GPS
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button type="button" onclick="captureGPSForForm()" id="btn-capture-gps" class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold py-3 px-4 rounded-xl shadow-sm flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-location-crosshairs"></i>
+                                <span>Capturar GPS Ahora</span>
+                            </button>
+                            <button type="button" onclick="pickLocationOnMap()" class="w-full bg-white hover:bg-slate-50 text-emerald-800 border border-emerald-300 font-semibold py-3 px-4 rounded-xl flex items-center justify-center gap-2 transition">
+                                <i class="fa-solid fa-map-pin"></i>
+                                <span>Elegir en el Mapa</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3 pt-1">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Latitud</label>
+                                <input type="number" step="any" id="input-lat" required placeholder="-25.516000" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-emerald-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-600 mb-1">Longitud</label>
+                                <input type="number" step="any" id="input-lng" required placeholder="-54.616000" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-emerald-500 outline-none">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Bloque 2: Código y Unidad del Penetrómetro -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Código de Punto</label>
+                            <input type="text" id="input-code" required placeholder="Ej: P-01" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-emerald-500 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Unidad del Manómetro</label>
+                            <select id="input-unit" onchange="updateLiveDepthBars()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="kPa">kPa (Kilopascales)</option>
+                                <option value="PSI">PSI (Libras/pulg²)</option>
+                                <option value="MPa">MPa (Megapascales)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Humedad del Suelo</label>
+                            <select id="input-moisture" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-emerald-500 outline-none">
+                                <option value="Óptimo (Cap. Campo)">Óptimo (Cap. Campo)</option>
+                                <option value="Seco">Seco</option>
+                                <option value="Húmedo">Húmedo</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Bloque 3: Lecturas por Profundidad -->
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <label class="text-sm font-bold text-slate-800">Lecturas de Resistencia por Profundidad</label>
+                            <span id="unit-hint" class="text-xs text-slate-500 font-medium">Crítico &gt; 2500 kPa</span>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <!-- 0-10 cm -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between gap-3">
+                                    <label for="depth-10" class="text-sm font-semibold text-slate-700 w-28 shrink-0">0 – 10 cm</label>
+                                    <input type="number" step="any" min="0" id="depth-10" oninput="updateLiveDepthBars()" placeholder="0" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-base font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <span class="unit-label text-xs font-bold text-slate-500 w-10 text-right">kPa</span>
+                                </div>
+                                <div class="w-full h-2 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                                    <div id="bar-10" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+                                </div>
+                            </div>
+
+                            <!-- 10-20 cm -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between gap-3">
+                                    <label for="depth-20" class="text-sm font-semibold text-slate-700 w-28 shrink-0">10 – 20 cm</label>
+                                    <input type="number" step="any" min="0" id="depth-20" oninput="updateLiveDepthBars()" placeholder="0" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-base font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <span class="unit-label text-xs font-bold text-slate-500 w-10 text-right">kPa</span>
+                                </div>
+                                <div class="w-full h-2 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                                    <div id="bar-20" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+                                </div>
+                            </div>
+
+                            <!-- 20-30 cm -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between gap-3">
+                                    <label for="depth-30" class="text-sm font-semibold text-slate-700 w-28 shrink-0">20 – 30 cm</label>
+                                    <input type="number" step="any" min="0" id="depth-30" oninput="updateLiveDepthBars()" placeholder="0" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-base font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <span class="unit-label text-xs font-bold text-slate-500 w-10 text-right">kPa</span>
+                                </div>
+                                <div class="w-full h-2 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                                    <div id="bar-30" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+                                </div>
+                            </div>
+
+                            <!-- 30-40 cm -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between gap-3">
+                                    <label for="depth-40" class="text-sm font-semibold text-slate-700 w-28 shrink-0">30 – 40 cm</label>
+                                    <input type="number" step="any" min="0" id="depth-40" oninput="updateLiveDepthBars()" placeholder="0" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-base font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <span class="unit-label text-xs font-bold text-slate-500 w-10 text-right">kPa</span>
+                                </div>
+                                <div class="w-full h-2 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                                    <div id="bar-40" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+                                </div>
+                            </div>
+
+                            <!-- 40-50 cm -->
+                            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                                <div class="flex items-center justify-between gap-3">
+                                    <label for="depth-50" class="text-sm font-semibold text-slate-700 w-28 shrink-0">40 – 50 cm</label>
+                                    <input type="number" step="any" min="0" id="depth-50" oninput="updateLiveDepthBars()" placeholder="0" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-base font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-none">
+                                    <span class="unit-label text-xs font-bold text-slate-500 w-10 text-right">kPa</span>
+                                </div>
+                                <div class="w-full h-2 bg-slate-200 rounded-full mt-2 overflow-hidden">
+                                    <div id="bar-50" class="h-full bg-emerald-500 transition-all duration-200" style="width: 0%"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Observaciones -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Observaciones a Campo (Opcional)</label>
+                        <textarea id="input-notes" rows="2" placeholder="Ej: Huella de cosechadora, rastrojo abundante, textura arcillosa..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"></textarea>
+                    </div>
+
+                    <!-- Botón Guardar -->
+                    <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold py-3.5 px-6 rounded-2xl shadow-md text-base flex items-center justify-center gap-2 transition">
+                        <i class="fa-solid fa-floppy-disk"></i>
+                        <span id="btn-save-text">Guardar Medición en Parcela</span>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- SECCIÓN 3: ANÁLISIS AGRONÓMICO Y PERFIL VERTICAL             -->
+        <!-- ============================================================ -->
+        <section id="tab-analytics" class="tab-section hidden space-y-4">
+            <!-- Tarjetas KPI -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-500">Máximo Promedio</p>
+                    <p id="kpi-avg-max" class="text-2xl font-extrabold text-slate-900 mt-1">0 <span class="text-xs font-normal text-slate-500">kPa</span></p>
+                    <p id="kpi-avg-psi" class="text-xs text-slate-400 mt-0.5">0 PSI</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-500">Profundidad Crítica</p>
+                    <p id="kpi-crit-depth" class="text-2xl font-extrabold text-emerald-700 mt-1">—</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Capa de mayor resistencia</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-500">Puntos Críticos (&gt;2500)</p>
+                    <p id="kpi-crit-pct" class="text-2xl font-extrabold text-red-600 mt-1">0%</p>
+                    <p id="kpi-crit-count" class="text-xs text-slate-400 mt-0.5">0 de 0 muestras</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+                    <p class="text-xs font-semibold text-slate-500">Estado General</p>
+                    <p id="kpi-status-badge" class="text-lg font-extrabold mt-1 text-emerald-600">Sin datos</p>
+                    <p class="text-xs text-slate-400 mt-0.5">Diagnóstico de lote</p>
+                </div>
+            </div>
+
+            <!-- Recomendación Agronómica Automática -->
+            <div id="agronomic-recommendation" class="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-start gap-3">
+                <div class="bg-emerald-600 text-white p-2.5 rounded-xl shrink-0">
+                    <i class="fa-solid fa-seedling text-lg"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-emerald-950 text-sm">Recomendación Agronómica Preliminar</h3>
+                    <p id="recommendation-text" class="text-sm text-emerald-900 mt-1 leading-relaxed">
+                        Registra al menos una medición para obtener el diagnóstico de compactación y profundidad sugerida de manejo.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Gráficos -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <!-- Perfil Vertical de Compactación -->
+                <div class="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="font-bold text-slate-800 text-sm">Perfil Vertical de Compactación (0 – 50 cm)</h3>
+                            <p class="text-xs text-slate-500">Resistencia a la penetración promedio del lote vs. umbral crítico (2500 kPa)</p>
+                        </div>
+                        <select id="chart-point-compare" onchange="renderAnalyticsCharts()" class="bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none">
+                            <option value="">Comparar con punto...</option>
+                        </select>
+                    </div>
+                    <div class="h-72 sm:h-80 w-full relative">
+                        <canvas id="profileChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Distribución por Severidad -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col">
+                    <h3 class="font-bold text-slate-800 text-sm">Distribución de Zonas</h3>
+                    <p class="text-xs text-slate-500 mb-3">Proporción de muestras según severidad máxima</p>
+                    <div class="h-64 w-full relative flex-1 flex items-center justify-center">
+                        <canvas id="distributionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- SECCIÓN 4: TABLA DE DATOS Y EXPORTACIÓN                      -->
+        <!-- ============================================================ -->
+        <section id="tab-data" class="tab-section hidden space-y-4">
+            <!-- Barra de Exportación -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+                <div>
+                    <h2 class="font-bold text-slate-900 text-base">Registros y Exportación</h2>
+                    <p class="text-xs text-slate-500">Descarga datos para Excel, QGIS/SIG o imprime el reporte agronómico.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition">
+                        <i class="fa-solid fa-file-csv"></i> Excel / CSV
+                    </button>
+                    <button onclick="exportGeoJSON()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition">
+                        <i class="fa-solid fa-globe"></i> GeoJSON (QGIS)
+                    </button>
+                    <button onclick="printAgronomicReport()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm transition">
+                        <i class="fa-solid fa-print"></i> Imprimir / PDF
+                    </button>
+                    <button onclick="exportFullBackup()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 transition" title="Respaldar todos los datos">
+                        <i class="fa-solid fa-download"></i> Backup
+                    </button>
+                    <label class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer transition" title="Restaurar respaldo JSON">
+                        <i class="fa-solid fa-upload"></i> Restaurar
+                        <input type="file" accept=".json" onchange="importFullBackup(event)" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <!-- Tabla de Puntos -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 uppercase text-[11px] tracking-wider border-b border-slate-200">
+                                <th class="py-3 px-3 font-bold">Punto</th>
+                                <th class="py-3 px-3 font-bold">Coordenadas GPS</th>
+                                <th class="py-3 px-2 font-bold text-center">0-10</th>
+                                <th class="py-3 px-2 font-bold text-center">10-20</th>
+                                <th class="py-3 px-2 font-bold text-center">20-30</th>
+                                <th class="py-3 px-2 font-bold text-center">30-40</th>
+                                <th class="py-3 px-2 font-bold text-center">40-50</th>
+                                <th class="py-3 px-3 font-bold text-center">Máx (kPa)</th>
+                                <th class="py-3 px-3 font-bold">Humedad</th>
+                                <th class="py-3 px-3 font-bold text-right no-print">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="points-table-body" class="divide-y divide-slate-100">
+                            <!-- Filas generadas dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="empty-table-state" class="hidden p-8 text-center text-slate-400">
+                    <i class="fa-solid fa-clipboard-list text-3xl mb-2"></i>
+                    <p class="text-sm font-medium">No hay mediciones registradas en esta parcela.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== NAVEGACIÓN MÓVIL INFERIOR ==================== -->
+    <nav id="mobile-nav" class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] z-40 px-2 py-1.5 flex justify-around items-center">
+        <button onclick="switchTab('map')" data-tab="map" class="nav-btn-mobile flex flex-col items-center justify-center py-1 px-3 rounded-xl text-emerald-700 font-bold">
+            <i class="fa-solid fa-map-location-dot text-lg"></i>
+            <span class="text-[11px] mt-0.5">Mapa</span>
+        </button>
+        <button onclick="switchTab('measure')" data-tab="measure" class="nav-btn-mobile flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 font-medium">
+            <i class="fa-solid fa-crosshairs text-lg"></i>
+            <span class="text-[11px] mt-0.5">Medir</span>
+        </button>
+        <button onclick="switchTab('analytics')" data-tab="analytics" class="nav-btn-mobile flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 font-medium">
+            <i class="fa-solid fa-chart-line text-lg"></i>
+            <span class="text-[11px] mt-0.5">Análisis</span>
+        </button>
+        <button onclick="switchTab('data')" data-tab="data" class="nav-btn-mobile flex flex-col items-center justify-center py-1 px-3 rounded-xl text-slate-500 font-medium">
+            <i class="fa-solid fa-table text-lg"></i>
+            <span class="text-[11px] mt-0.5">Datos</span>
+        </button>
+    </nav>
+
+    <!-- ==================== MODAL: CREAR / EDITAR PARCELA ==================== -->
+    <div id="parcel-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 id="parcel-modal-title" class="text-lg font-bold text-slate-900">Nueva Parcela Agronómica</h3>
+                <button onclick="closeParcelModal()" class="text-slate-400 hover:text-slate-700 p-1">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <form id="parcel-form" onsubmit="saveParcel(event)" class="space-y-3">
+                <input type="hidden" id="parcel-edit-id" value="">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre de la Parcela / Lote</label>
+                    <input type="text" id="parcel-name" required placeholder="Ej: Lote 04 - Norte" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Cultivo / Rotación</label>
+                        <input type="text" id="parcel-crop" placeholder="Ej: Soja / Maíz" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Área Manual (ha)</label>
+                        <input type="number" step="0.01" min="0" id="parcel-area" placeholder="Auto al dibujar" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Notas de Manejo / Suelo</label>
+                    <textarea id="parcel-notes" rows="2" placeholder="Ej: Siembra directa hace 5 años, suelo arcilloso..." class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none"></textarea>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 gap-2">
+                    <button type="button" id="btn-delete-parcel" onclick="confirmDeleteParcel()" class="hidden bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs px-3 py-2.5 rounded-xl transition">
+                        <i class="fa-solid fa-trash"></i> Eliminar Lote
+                    </button>
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button type="button" onclick="closeParcelModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
+                            Cancelar
+                        </button>
+                        <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-5 py-2.5 rounded-xl shadow-sm transition">
+                            Guardar
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL DE CONFIRMACIÓN PERSONALIZADO ==================== -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-5 space-y-4">
+            <div class="flex items-center gap-3 text-red-600">
+                <div class="bg-red-100 p-2.5 rounded-xl">
+                    <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <h3 id="confirm-title" class="text-base font-bold text-slate-900">Confirmar acción</h3>
+            </div>
+            <p id="confirm-message" class="text-sm text-slate-600"></p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeConfirmModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm px-4 py-2 rounded-xl">
+                    Cancelar
+                </button>
+                <button id="confirm-action-btn" class="bg-red-600 hover:bg-red-700 text-white font-bold text-sm px-4 py-2 rounded-xl">
+                    Eliminar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== NOTIFICACIONES TOAST ==================== -->
+    <div id="toast-container" class="fixed top-16 right-4 z-[60] space-y-2 pointer-events-none max-w-xs w-full"></div>
+
+    <!-- ==================== LÓGICA DE LA APLICACIÓN ==================== -->
+    <script>
+        /* =========================================================================
+           1. ESTADO GLOBAL, CONSTANTES Y ALMACENAMIENTO LOCAL
+           ========================================================================= */
+        const STORAGE_KEY = 'agrocompacta_gps_data_v1';
+        const THRESHOLD_MOD = 1500; // kPa (Inicio de compactación moderada)
+        const THRESHOLD_HIGH = 2500; // kPa (Compactación crítica / restricción radicular)
+
+        let appState = {
+            parcels: [],
+            points: [],
+            activeParcelId: null
+        };
+
+        // Variables de Leaflet y Gráficos
+        let map = null;
+        let markersLayer = null;
+        let parcelPolygonLayer = null;
+        let idwLayer = null;
+        let userGpsMarker = null;
+
+        // Variables de Modo Dibujo de Parcela
+        let isDrawingBoundary = false;
+        let draftBoundaryCoords = [];
+        let draftBoundaryLayer = null;
+        let draftVerticesLayer = null;
+
+        // Modo selección de punto en el mapa para el formulario
+        let isPickingLocation = false;
+
+        // Instancias de Chart.js
+        let profileChartInstance = null;
+        let distributionChartInstance = null;
+
+        /* =========================================================================
+           2. UTILIDADES AGRONÓMICAS Y DE CONVERSIÓN
+           ========================================================================= */
+        function toKpa(value, unit) {
+            const num = parseFloat(value);
+            if (isNaN(num) || num < 0) return null;
+            if (unit === 'PSI') return Math.round(num * 6.89476);
+            if (unit === 'MPa') return Math.round(num * 1000);
+            return Math.round(num);
+        }
+
+        function kpaToPsi(kpa) {
+            return Math.round(kpa / 6.89476);
+        }
+
+        function getCompactionColor(kpa) {
+            if (kpa === null || kpa === undefined) return '#94a3b8';
+            if (kpa < THRESHOLD_MOD) return '#10b981'; // Emerald 500
+            if (kpa <= THRESHOLD_HIGH) return '#f59e0b'; // Amber 500
+            return '#ef4444'; // Red 500
+        }
+
+        function getCompactionLabel(kpa) {
+            if (kpa < THRESHOLD_MOD) return 'Baja / Óptima';
+            if (kpa <= THRESHOLD_HIGH) return 'Moderada';
+            return 'Alta / Crítica';
+        }
+
+        // Cálculo aproximado de área geodésica en Hectáreas (fórmula esférica para WGS84)
+        function calculatePolygonAreaHa(latlngs) {
+            if (!latlngs || latlngs.length < 3) return 0;
+            const R = 6378137; // Radio de la Tierra en metros
+            let area = 0;
+            const n = latlngs.length;
+            for (let i = 0; i < n; i++) {
+                const p1 = latlngs[i];
+                const p2 = latlngs[(i + 1) % n];
+                const lat1 = p1[0] * Math.PI / 180;
+                const lng1 = p1[1] * Math.PI / 180;
+                const lat2 = p2[0] * Math.PI / 180;
+                const lng2 = p2[1] * Math.PI / 180;
+                area += (lng2 - lng1) * (2 + Math.sin(lat1) + Math.sin(lat2));
+            }
+            area = Math.abs(area * R * R / 2.0);
+            return +(area / 10000).toFixed(2); // m² a Hectáreas
+        }
+
+        // Ray-casting: verificar si un punto [lat, lng] está dentro de un polígono
+        function pointInPolygon(point, vs) {
+            const x = point[0], y = point[1];
+            let inside = false;
+            for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+                const xi = vs[i][0], yi = vs[i][1];
+                const xj = vs[j][0], yj = vs[j][1];
+                const intersect = ((yi > y) !== (yj > y)) &&
+                    (x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi);
+                if (intersect) inside = !inside;
+            }
+            return inside;
+        }
+
+        // Interpolación de color RGB suave para el Mapa Agronómico IDW
+        function valueToRGBA(kpa, alpha) {
+            // Escala continua: 800 (Verde) -> 1800 (Amarillo) -> 2600 (Naranja) -> 3200+ (Rojo)
+            let r, g, b;
+            if (kpa <= 1500) {
+                const t = Math.max(0, Math.min(1, (kpa - 800) / 700));
+                r = Math.round(16 + t * (132 - 16));
+                g = Math.round(185 + t * (204 - 185));
+                b = Math.round(129 + t * (22 - 129));
+            } else if (kpa <= 2500) {
+                const t = (kpa - 1500) / 1000;
+                r = Math.round(234 + t * (249 - 234));
+                g = Math.round(179 - t * (179 - 115));
+                b = Math.round(8 + t * (22 - 8));
+            } else {
+                const t = Math.min(1, (kpa - 2500) / 800);
+                r = Math.round(249 - t * (249 - 220));
+                g = Math.round(115 - t * (115 - 38));
+                b = Math.round(22 + t * (38 - 22));
+            }
+            return [r, g, b, Math.round(alpha * 255)];
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-700 text-white border-emerald-500',
+                error: 'bg-red-600 text-white border-red-400',
+                info: 'bg-slate-800 text-white border-slate-600'
+            };
+            const icons = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+            el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${message}</span>`;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateY(-8px)';
+                setTimeout(() => el.remove(), 300);
+            }, 3200);
+        }
+
+        /* =========================================================================
+           3. DATOS DE DEMOSTRACIÓN Y PERSISTENCIA
+           ========================================================================= */
+        function createDemoData() {
+            const demoParcelId = 'parcel_demo_1';
+            // Coordenadas de una zona agrícola real en Alto Paraná, Paraguay
+            const demoPolygon = [
+                [-25.5125, -54.7820],
+                [-25.5125, -54.7755],
+                [-25.5170, -54.7755],
+                [-25.5170, -54.7820]
+            ];
+
+            const rawPoints = [
+                { code: 'P-01', lat: -25.5133, lng: -54.7810, d: [950, 1450, 2100, 1850, 1600], m: 'Óptimo (Cap. Campo)', notes: 'Cabecera noroeste' },
+                { code: 'P-02', lat: -25.5134, lng: -54.7785, d: [1100, 1900, 2850, 2400, 1950], m: 'Óptimo (Cap. Campo)', notes: 'Zona de tráfico de pulverizadora' },
+                { code: 'P-03', lat: -25.5135, lng: -54.7764, d: [850, 1200, 1400, 1350, 1250], m: 'Óptimo (Cap. Campo)', notes: 'Suelo bien estructurado' },
+                { code: 'P-04', lat: -25.5150, lng: -54.7808, d: [1200, 2150, 3100, 2650, 2100], m: 'Seco', notes: 'Fuerte pie de arado a 20-30 cm' },
+                { code: 'P-05', lat: -25.5149, lng: -54.7786, d: [1050, 1800, 2600, 2200, 1800], m: 'Óptimo (Cap. Campo)', notes: 'Centro del lote' },
+                { code: 'P-06', lat: -25.5151, lng: -54.7765, d: [900, 1300, 1550, 1450, 1300], m: 'Húmedo', notes: 'Baja pendiente este' },
+                { code: 'P-07', lat: -25.5163, lng: -54.7805, d: [1150, 1950, 2450, 2000, 1700], m: 'Óptimo (Cap. Campo)', notes: 'Entrada de maquinaria' },
+                { code: 'P-08', lat: -25.5162, lng: -54.7772, d: [800, 1150, 1350, 1300, 1200], m: 'Óptimo (Cap. Campo)', notes: 'Buen desarrollo radicular' }
+            ];
+
+            const points = rawPoints.map((pt, idx) => {
+                const depths = { d10: pt.d[0], d20: pt.d[1], d30: pt.d[2], d40: pt.d[3], d50: pt.d[4] };
+                const vals = Object.values(depths);
+                const maxVal = Math.max(...vals);
+                return {
+                    id: 'pt_demo_' + (idx + 1),
+                    parcelId: demoParcelId,
+                    code: pt.code,
+                    lat: pt.lat,
+                    lng: pt.lng,
+                    accuracy: 4,
+                    timestamp: new Date(Date.now() - (8 - idx) * 3600000).toISOString(),
+                    unit: 'kPa',
+                    depths,
+                    maxValKpa: maxVal,
+                    moisture: pt.m,
+                    notes: pt.notes
+                };
+            });
+
+            return {
+                parcels: [
+                    {
+                        id: demoParcelId,
+                        name: 'Lote 01 - Soja (Demo)',
+                        crop: 'Soja / Maíz zafriña',
+                        areaHa: calculatePolygonAreaHa(demoPolygon),
+                        notes: 'Parcela de ejemplo con mapa de zonificación IDW precargado.',
+                        polygon: demoPolygon,
+                        createdAt: new Date().toISOString()
+                    }
+                ],
+                points,
+                activeParcelId: demoParcelId
+            };
+        }
+
+        function loadState() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (parsed && Array.isArray(parsed.parcels) && parsed.parcels.length > 0) {
+                        appState = parsed;
+                        if (!appState.activeParcelId || !appState.parcels.find(p => p.id === appState.activeParcelId)) {
+                            appState.activeParcelId = appState.parcels[0].id;
+                        }
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error('Error leyendo localStorage:', e);
+            }
+            appState = createDemoData();
+            saveState();
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (e) {
+                showToast('Error al guardar en memoria local.', 'error');
+            }
+        }
+
+        function getActiveParcel() {
+            return appState.parcels.find(p => p.id === appState.activeParcelId) || appState.parcels[0];
+        }
+
+        function getActiveParcelPoints() {
+            return appState.points.filter(pt => pt.parcelId === appState.activeParcelId);
+        }
+
+        /* =========================================================================
+           4. CAPA PERSONALIZADA DE INTERPOLACIÓN IDW (MAPA AGRONÓMICO)
+           ========================================================================= */
+        const IdwCanvasLayer = L.Layer.extend({
+            initialize: function (options) {
+                L.setOptions(this, options);
+                this._opacity = 0.60;
+            },
+            onAdd: function (map) {
+                this._map = map;
+                this._canvas = L.DomUtil.create('canvas', 'leaflet-idw-layer leaflet-zoom-hide');
+                this._canvas.style.position = 'absolute';
+                this._canvas.style.pointerEvents = 'none';
+                map.getPanes().overlayPane.appendChild(this._canvas);
+                map.on('moveend zoomend resize', this._reset, this);
+                this._reset();
+            },
+            onRemove: function (map) {
+                L.DomUtil.remove(this._canvas);
+                map.off('moveend zoomend resize', this._reset, this);
+            },
+            setData: function (points, polygon, opacity) {
+                this._points = points || [];
+                this._polygon = polygon || [];
+                if (opacity !== undefined) this._opacity = opacity;
+                this._reset();
+            },
+            _reset: function () {
+                if (!this._map || !this._canvas) return;
+                const size = this._map.getSize();
+                const topLeft = this._map.containerPointToLayerPoint([0, 0]);
+                L.DomUtil.setPosition(this._canvas, topLeft);
+                this._canvas.width = size.x;
+                this._canvas.height = size.y;
+                this._draw();
+            },
+            _draw: function () {
+                const ctx = this._canvas.getContext('2d');
+                const width = this._canvas.width;
+                const height = this._canvas.height;
+                ctx.clearRect(0, 0, width, height);
+
+                if (!this._points || this._points.length < 2) return;
+
+                // Proyectar puntos de datos a coordenadas de píxel del contenedor
+                const projectedPts = this._points.map(p => {
+                    const pt = this._map.latLngToContainerPoint([p.lat, p.lng]);
+                    return { x: pt.x, y: pt.y, val: p.val };
+                });
+
+                // Determinar el área de dibujo (Polígono de parcela o bounding box de puntos)
+                let clipPolyPx = null;
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+                if (this._polygon && this._polygon.length >= 3) {
+                    clipPolyPx = this._polygon.map(coord => {
+                        const pt = this._map.latLngToContainerPoint(coord);
+                        minX = Math.min(minX, pt.x);
+                        minY = Math.min(minY, pt.y);
+                        maxX = Math.max(maxX, pt.x);
+                        maxY = Math.max(maxY, pt.y);
+                        return [pt.x, pt.y];
+                    });
+                } else {
+                    const pad = 45;
+                    projectedPts.forEach(p => {
+                        minX = Math.min(minX, p.x - pad);
+                        minY = Math.min(minY, p.y - pad);
+                        maxX = Math.max(maxX, p.x + pad);
+                        maxY = Math.max(maxY, p.y + pad);
+                    });
+                }
+
+                // Recortar al viewport visible
+                const startX = Math.max(0, Math.floor(minX));
+                const startY = Math.max(0, Math.floor(minY));
+                const endX = Math.min(width, Math.ceil(maxX));
+                const endY = Math.min(height, Math.ceil(maxY));
+
+                if (startX >= endX || startY >= endY) return;
+
+                // Resolución de celda (6px para rendimiento fluido en móviles)
+                const step = 6;
+                const power = 2; // Exponente IDW estándar
+
+                for (let y = startY; y < endY; y += step) {
+                    for (let x = startX; x < endX; x += step) {
+                        const cx = x + step * 0.5;
+                        const cy = y + step * 0.5;
+
+                        if (clipPolyPx && !pointInPolygon([cx, cy], clipPolyPx)) {
+                            continue;
+                        }
+
+                        let numerator = 0;
+                        let denominator = 0;
+                        let exactMatch = null;
+
+                        for (let i = 0; i < projectedPts.length; i++) {
+                            const dx = cx - projectedPts[i].x;
+                            const dy = cy - projectedPts[i].y;
+                            const distSq = dx * dx + dy * dy;
+                            if (distSq < 4) {
+                                exactMatch = projectedPts[i].val;
+                                break;
+                            }
+                            const w = 1 / Math.pow(distSq, power / 2);
+                            numerator += w * projectedPts[i].val;
+                            denominator += w;
+                        }
+
+                        const val = exactMatch !== null ? exactMatch : (numerator / denominator);
+                        const rgba = valueToRGBA(val, this._opacity);
+                        ctx.fillStyle = `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${this._opacity})`;
+                        ctx.fillRect(x, y, step, step);
+                    }
+                }
+            }
+        });
+
+        /* =========================================================================
+           5. INICIALIZACIÓN DEL MAPA LEAFLET
+           ========================================================================= */
+        function initMap() {
+            map = L.map('map', {
+                zoomControl: true,
+                maxZoom: 20
+            }).setView([-25.5148, -54.7788], 16);
+
+            // Capa Satelital (Esri World Imagery — ideal para agronomía)
+            const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Esri World Imagery',
+                maxZoom: 19
+            });
+
+            // Capa Calles (OpenStreetMap)
+            const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap',
+                maxZoom: 19
+            });
+
+            satelliteLayer.addTo(map);
+
+            L.control.layers({
+                'Satélite': satelliteLayer,
+                'Mapa Vial': streetLayer
+            }, null, { position: 'topright' }).addTo(map);
+
+            // Capas de datos
+            idwLayer = new IdwCanvasLayer();
+            idwLayer.addTo(map);
+
+            parcelPolygonLayer = L.layerGroup().addTo(map);
+            markersLayer = L.layerGroup().addTo(map);
+            draftBoundaryLayer = L.layerGroup().addTo(map);
+            draftVerticesLayer = L.layerGroup().addTo(map);
+
+            // Evento de clic en el mapa (para dibujar parcela o elegir coordenada)
+            map.on('click', function (e) {
+                if (isDrawingBoundary) {
+                    addBoundaryVertex(e.latlng.lat, e.latlng.lng);
+                } else if (isPickingLocation) {
+                    document.getElementById('input-lat').value = e.latlng.lat.toFixed(6);
+                    document.getElementById('input-lng').value = e.latlng.lng.toFixed(6);
+                    document.getElementById('gps-accuracy-badge').textContent = 'Elegido en mapa';
+                    document.getElementById('gps-accuracy-badge').className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700';
+                    isPickingLocation = false;
+                    document.getElementById('map').style.cursor = '';
+                    showToast('Ubicación seleccionada del mapa.', 'info');
+                    switchTab('measure');
+                }
+            });
+        }
+
+        function getPointValueForFilter(pt, filterKey) {
+            if (filterKey === 'max') return pt.maxValKpa;
+            const val = pt.depths[filterKey];
+            return (val !== null && val !== undefined) ? val : pt.maxValKpa;
+        }
+
+        function updateMapVisuals() {
+            if (!map) return;
+            const parcel = getActiveParcel();
+            const points = getActiveParcelPoints();
+            const depthFilter = document.getElementById('map-depth-filter').value;
+            const showIdw = document.getElementById('toggle-idw').checked;
+            const opacity = parseInt(document.getElementById('idw-opacity').value, 10) / 100;
+
+            // Limpiar capas
+            parcelPolygonLayer.clearLayers();
+            markersLayer.clearLayers();
+
+            // Dibujar límite de parcela
+            if (parcel && parcel.polygon && parcel.polygon.length >= 3) {
+                L.polygon(parcel.polygon, {
+                    color: '#ffffff',
+                    weight: 3,
+                    dashArray: '6, 6',
+                    fillColor: '#10b981',
+                    fillOpacity: showIdw && points.length >= 2 ? 0.04 : 0.14
+                }).addTo(parcelPolygonLayer);
+            }
+
+            // Actualizar capa IDW
+            if (showIdw && points.length >= 2) {
+                const idwPoints = points.map(pt => ({
+                    lat: pt.lat,
+                    lng: pt.lng,
+                    val: getPointValueForFilter(pt, depthFilter)
+                })).filter(p => p.val !== null);
+
+                idwLayer.setData(idwPoints, parcel ? parcel.polygon : [], opacity);
+            } else {
+                idwLayer.setData([], [], opacity);
+            }
+
+            // Dibujar marcadores de puntos de medición
+            points.forEach(pt => {
+                const val = getPointValueForFilter(pt, depthFilter);
+                const color = getCompactionColor(val);
+                const icon = L.divIcon({
+                    className: '',
+                    html: `<div class="custom-point-marker" style="background:${color}; width:30px; height:30px;">${pt.code.replace('P-', '')}</div>`,
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                });
+
+                const popupHtml = `
+                    <div class="text-xs font-sans min-w-[190px]">
+                        <div class="flex items-center justify-between border-b border-slate-200 pb-1.5 mb-1.5">
+                            <strong class="text-sm text-slate-900">${pt.code}</strong>
+                            <span class="px-2 py-0.5 rounded-full text-white font-bold text-[10px]" style="background:${color}">${getCompactionLabel(val)}</span>
+                        </div>
+                        <div class="space-y-0.5 text-slate-700 font-mono text-[11px]">
+                            <div class="flex justify-between"><span>0–10 cm:</span><strong>${pt.depths.d10 ?? '—'} kPa</strong></div>
+                            <div class="flex justify-between"><span>10–20 cm:</span><strong>${pt.depths.d20 ?? '—'} kPa</strong></div>
+                            <div class="flex justify-between"><span>20–30 cm:</span><strong>${pt.depths.d30 ?? '—'} kPa</strong></div>
+                            <div class="flex justify-between"><span>30–40 cm:</span><strong>${pt.depths.d40 ?? '—'} kPa</strong></div>
+                            <div class="flex justify-between"><span>40–50 cm:</span><strong>${pt.depths.d50 ?? '—'} kPa</strong></div>
+                        </div>
+                        <div class="mt-2 pt-1.5 border-t border-slate-200 text-[11px] text-slate-500">
+                            <div><strong>Humedad:</strong> ${pt.moisture}</div>
+                            ${pt.notes ? `<div class="italic mt-0.5">"${pt.notes}"</div>` : ''}
+                        </div>
+                        <div class="mt-2 flex gap-1.5">
+                            <button onclick="editPoint('${pt.id}')" class="flex-1 bg-emerald-600 text-white py-1 px-2 rounded-lg font-semibold text-[11px]">Editar</button>
+                            <button onclick="confirmDeletePoint('${pt.id}')" class="bg-red-100 text-red-700 py-1 px-2 rounded-lg font-semibold text-[11px]">Borrar</button>
+                        </div>
+                    </div>
+                `;
+
+                L.marker([pt.lat, pt.lng], { icon })
+                    .bindPopup(popupHtml)
+                    .addTo(markersLayer);
+            });
+        }
+
+        function updateIdwOpacity(val) {
+            document.getElementById('idw-opacity-label').textContent = val + '%';
+            updateMapVisuals();
+        }
+
+        function fitParcelBounds() {
+            const parcel = getActiveParcel();
+            const points = getActiveParcelPoints();
+            const coords = [];
+
+            if (parcel && parcel.polygon && parcel.polygon.length >= 3) {
+                parcel.polygon.forEach(c => coords.push(c));
+            }
+            points.forEach(pt => coords.push([pt.lat, pt.lng]));
+
+            if (coords.length > 0) {
+                map.fitBounds(L.latLngBounds(coords), { padding: [35, 35], maxZoom: 17 });
+            }
+        }
+
+        /* =========================================================================
+           6. DIBUJO DE LÍMITES DE PARCELA EN EL MAPA
+           ========================================================================= */
+        function toggleDrawBoundary() {
+            if (isDrawingBoundary) {
+                cancelDrawBoundary();
+                return;
+            }
+            isDrawingBoundary = true;
+            isPickingLocation = false;
+            draftBoundaryCoords = [];
+            draftBoundaryLayer.clearLayers();
+            draftVerticesLayer.clearLayers();
+            document.getElementById('draw-mode-banner').classList.remove('hidden');
+            document.getElementById('draw-area-preview').textContent = '0.00 ha';
+            document.getElementById('map').style.cursor = 'crosshair';
+            showToast('Toca el mapa para marcar los vértices de tu parcela.', 'info');
+        }
+
+        function addBoundaryVertex(lat, lng) {
+            draftBoundaryCoords.push([lat, lng]);
+            renderDraftBoundary();
+        }
+
+        function undoBoundaryVertex() {
+            draftBoundaryCoords.pop();
+            renderDraftBoundary();
+        }
+
+        function renderDraftBoundary() {
+            draftBoundaryLayer.clearLayers();
+            draftVerticesLayer.clearLayers();
+
+            draftBoundaryCoords.forEach((coord, i) => {
+                L.circleMarker(coord, {
+                    radius: 6,
+                    color: '#059669',
+                    fillColor: '#ffffff',
+                    fillOpacity: 1,
+                    weight: 3
+                }).addTo(draftVerticesLayer);
+            });
+
+            if (draftBoundaryCoords.length >= 2) {
+                L.polygon(draftBoundaryCoords, {
+                    color: '#10b981',
+                    weight: 3,
+                    fillColor: '#10b981',
+                    fillOpacity: 0.2
+                }).addTo(draftBoundaryLayer);
+            }
+
+            const areaHa = calculatePolygonAreaHa(draftBoundaryCoords);
+            document.getElementById('draw-area-preview').textContent = areaHa.toFixed(2) + ' ha';
+        }
+
+        function saveDrawnBoundary() {
+            if (draftBoundaryCoords.length < 3) {
+                showToast('Marca al menos 3 vértices para cerrar la parcela.', 'error');
+                return;
+            }
+            const parcel = getActiveParcel();
+            parcel.polygon = [...draftBoundaryCoords];
+            parcel.areaHa = calculatePolygonAreaHa(parcel.polygon);
+            saveState();
+            cancelDrawBoundary();
+            refreshAllUI();
+            fitParcelBounds();
+            showToast(`Límite guardado (${parcel.areaHa} ha).`, 'success');
+        }
+
+        function cancelDrawBoundary() {
+            isDrawingBoundary = false;
+            draftBoundaryCoords = [];
+            draftBoundaryLayer.clearLayers();
+            draftVerticesLayer.clearLayers();
+            document.getElementById('draw-mode-banner').classList.add('hidden');
+            document.getElementById('map').style.cursor = '';
+        }
+
+        /* =========================================================================
+           7. GEOLOCALIZACIÓN GPS
+           ========================================================================= */
+        function centerOnUserGPS() {
+            if (!navigator.geolocation) {
+                showToast('Tu navegador no soporta geolocalización GPS.', 'error');
+                return;
+            }
+            showToast('Buscando señal GPS...', 'info');
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const { latitude, longitude, accuracy } = pos.coords;
+                    if (userGpsMarker) map.removeLayer(userGpsMarker);
+                    userGpsMarker = L.circleMarker([latitude, longitude], {
+                        radius: 8,
+                        color: '#ffffff',
+                        fillColor: '#2563eb',
+                        fillOpacity: 1,
+                        weight: 3
+                    }).bindPopup(`<strong>Tu ubicación GPS</strong><br>Precisión: ±${Math.round(accuracy)} m`).addTo(map);
+
+                    map.setView([latitude, longitude], 17);
+                    updateGpsHeaderStatus(accuracy);
+                    showToast(`GPS centrado (±${Math.round(accuracy)} m).`, 'success');
+                },
+                (err) => {
+                    showToast('No se pudo obtener el GPS. Verifica los permisos de ubicación.', 'error');
+                },
+                { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+            );
+        }
+
+        function captureGPSForForm() {
+            if (!navigator.geolocation) {
+                showToast('GPS no disponible en este dispositivo.', 'error');
+                return;
+            }
+            const btn = document.getElementById('btn-capture-gps');
+            const origHtml = btn.innerHTML;
+            btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> <span>Obteniendo GPS...</span>`;
+            btn.disabled = true;
+
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const { latitude, longitude, accuracy } = pos.coords;
+                    document.getElementById('input-lat').value = latitude.toFixed(6);
+                    document.getElementById('input-lng').value = longitude.toFixed(6);
+                    const badge = document.getElementById('gps-accuracy-badge');
+                    badge.textContent = `GPS ±${Math.round(accuracy)} m`;
+                    badge.className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-200 text-emerald-900';
+                    badge.dataset.accuracy = Math.round(accuracy);
+                    updateGpsHeaderStatus(accuracy);
+                    showToast(`Coordenadas capturadas (±${Math.round(accuracy)} m).`, 'success');
+                    btn.innerHTML = origHtml;
+                    btn.disabled = false;
+                },
+                (err) => {
+                    showToast('Error al leer GPS. Puedes elegir el punto en el mapa o ingresarlo manual.', 'error');
+                    btn.innerHTML = origHtml;
+                    btn.disabled = false;
+                },
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+            );
+        }
+
+        function updateGpsHeaderStatus(accuracy) {
+            const el = document.getElementById('gps-header-status');
+            if (el) {
+                el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>GPS Activo (±${Math.round(accuracy)} m)</span>`;
+            }
+        }
+
+        function pickLocationOnMap() {
+            isPickingLocation = true;
+            if (isDrawingBoundary) cancelDrawBoundary();
+            switchTab('map');
+            document.getElementById('map').style.cursor = 'crosshair';
+            showToast('Toca un punto en el mapa para fijar las coordenadas.', 'info');
+        }
+
+        /* =========================================================================
+           8. FORMULARIO DE MEDICIÓN DE PENETRÓMETRO
+           ========================================================================= */
+        function updateLiveDepthBars() {
+            const unit = document.getElementById('input-unit').value;
+            document.querySelectorAll('.unit-label').forEach(el => el.textContent = unit);
+
+            const hintMap = {
+                kPa: 'Crítico > 2500 kPa',
+                PSI: 'Crítico > 363 PSI',
+                MPa: 'Crítico > 2.5 MPa'
+            };
+            document.getElementById('unit-hint').textContent = hintMap[unit];
+
+            [10, 20, 30, 40, 50].forEach(d => {
+                const rawVal = document.getElementById(`depth-${d}`).value;
+                const kpa = toKpa(rawVal, unit);
+                const bar = document.getElementById(`bar-${d}`);
+                if (kpa === null) {
+                    bar.style.width = '0%';
+                } else {
+                    const pct = Math.min(100, (kpa / 3500) * 100);
+                    bar.style.width = pct + '%';
+                    bar.style.backgroundColor = getCompactionColor(kpa);
+                }
+            });
+        }
+
+        function generateNextPointCode() {
+            const pts = getActiveParcelPoints();
+            const nextNum = pts.length + 1;
+            return 'P-' + String(nextNum).padStart(2, '0');
+        }
+
+        function resetMeasurementForm() {
+            document.getElementById('measurement-form').reset();
+            document.getElementById('edit-point-id').value = '';
+            document.getElementById('form-title').textContent = 'Nueva Medición de Penetrómetro';
+            document.getElementById('btn-save-text').textContent = 'Guardar Medición en Parcela';
+            document.getElementById('btn-cancel-edit').classList.add('hidden');
+            document.getElementById('input-code').value = generateNextPointCode();
+            document.getElementById('gps-accuracy-badge').textContent = 'Sin captura GPS';
+            document.getElementById('gps-accuracy-badge').className = 'text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600';
+            updateLiveDepthBars();
+        }
+
+        function saveMeasurement(event) {
+            event.preventDefault();
+            const editId = document.getElementById('edit-point-id').value;
+            const lat = parseFloat(document.getElementById('input-lat').value);
+            const lng = parseFloat(document.getElementById('input-lng').value);
+            const code = document.getElementById('input-code').value.trim() || generateNextPointCode();
+            const unit = document.getElementById('input-unit').value;
+            const moisture = document.getElementById('input-moisture').value;
+            const notes = document.getElementById('input-notes').value.trim();
+
+            if (isNaN(lat) || isNaN(lng)) {
+                showToast('Ingresa coordenadas GPS válidas.', 'error');
+                return;
+            }
+
+            const depths = {
+                d10: toKpa(document.getElementById('depth-10').value, unit),
+                d20: toKpa(document.getElementById('depth-20').value, unit),
+                d30: toKpa(document.getElementById('depth-30').value, unit),
+                d40: toKpa(document.getElementById('depth-40').value, unit),
+                d50: toKpa(document.getElementById('depth-50').value, unit)
+            };
+
+            const validVals = Object.values(depths).filter(v => v !== null);
+            if (validVals.length === 0) {
+                showToast('Ingresa al menos una lectura de profundidad.', 'error');
+                return;
+            }
+
+            const maxValKpa = Math.max(...validVals);
+            const accuracy = parseInt(document.getElementById('gps-accuracy-badge').dataset.accuracy || '0', 10);
+
+            if (editId) {
+                const idx = appState.points.findIndex(p => p.id === editId);
+                if (idx !== -1) {
+                    appState.points[idx] = {
+                        ...appState.points[idx],
+                        code, lat, lng, unit, depths, maxValKpa, moisture, notes
+                    };
+                }
+                showToast(`Punto ${code} actualizado.`, 'success');
+            } else {
+                appState.points.push({
+                    id: 'pt_' + Date.now(),
+                    parcelId: appState.activeParcelId,
+                    code,
+                    lat,
+                    lng,
+                    accuracy,
+                    timestamp: new Date().toISOString(),
+                    unit,
+                    depths,
+                    maxValKpa,
+                    moisture,
+                    notes
+                });
+                showToast(`Punto ${code} guardado (${maxValKpa} kPa máx).`, 'success');
+            }
+
+            saveState();
+            resetMeasurementForm();
+            refreshAllUI();
+            switchTab('map');
+            map.setView([lat, lng], 17);
+        }
+
+        function editPoint(id) {
+            const pt = appState.points.find(p => p.id === id);
+            if (!pt) return;
+
+            document.getElementById('edit-point-id').value = pt.id;
+            document.getElementById('form-title').textContent = `Editando Punto ${pt.code}`;
+            document.getElementById('btn-save-text').textContent = 'Actualizar Medición';
+            document.getElementById('btn-cancel-edit').classList.remove('hidden');
+
+            document.getElementById('input-code').value = pt.code;
+            document.getElementById('input-lat').value = pt.lat;
+            document.getElementById('input-lng').value = pt.lng;
+            document.getElementById('input-unit').value = 'kPa';
+            document.getElementById('input-moisture').value = pt.moisture;
+            document.getElementById('input-notes').value = pt.notes || '';
+
+            document.getElementById('depth-10').value = pt.depths.d10 ?? '';
+            document.getElementById('depth-20').value = pt.depths.d20 ?? '';
+            document.getElementById('depth-30').value = pt.depths.d30 ?? '';
+            document.getElementById('depth-40').value = pt.depths.d40 ?? '';
+            document.getElementById('depth-50').value = pt.depths.d50 ?? '';
+
+            updateLiveDepthBars();
+            switchTab('measure');
+        }
+
+        function confirmDeletePoint(id) {
+            const pt = appState.points.find(p => p.id === id);
+            if (!pt) return;
+            openConfirmModal(
+                'Eliminar Medición',
+                `¿Seguro que deseas eliminar el punto "${pt.code}"? Esta acción no se puede deshacer.`,
+                () => {
+                    appState.points = appState.points.filter(p => p.id !== id);
+                    saveState();
+                    refreshAllUI();
+                    showToast(`Punto ${pt.code} eliminado.`, 'info');
+                }
+            );
+        }
+
+        /* =========================================================================
+           9. GESTIÓN DE PARCELAS
+           ========================================================================= */
+        function populateParcelSelector() {
+            const select = document.getElementById('parcel-selector');
+            select.innerHTML = '';
+            appState.parcels.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = p.name;
+                if (p.id === appState.activeParcelId) opt.selected = true;
+                select.appendChild(opt);
+            });
+
+            select.onchange = function () {
+                appState.activeParcelId = this.value;
+                saveState();
+                resetMeasurementForm();
+                refreshAllUI();
+                fitParcelBounds();
+            };
+        }
+
+        function openParcelModal(isEdit = false) {
+            const modal = document.getElementById('parcel-modal');
+            const title = document.getElementById('parcel-modal-title');
+            const delBtn = document.getElementById('btn-delete-parcel');
+
+            if (isEdit) {
+                const p = getActiveParcel();
+                title.textContent = 'Editar Parcela';
+                document.getElementById('parcel-edit-id').value = p.id;
+                document.getElementById('parcel-name').value = p.name;
+                document.getElementById('parcel-crop').value = p.crop || '';
+                document.getElementById('parcel-area').value = p.areaHa || '';
+                document.getElementById('parcel-notes').value = p.notes || '';
+                if (appState.parcels.length > 1) {
+                    delBtn.classList.remove('hidden');
+                } else {
+                    delBtn.classList.add('hidden');
+                }
+            } else {
+                title.textContent = 'Nueva Parcela Agronómica';
+                document.getElementById('parcel-form').reset();
+                document.getElementById('parcel-edit-id').value = '';
+                delBtn.classList.add('hidden');
+            }
+            modal.classList.remove('hidden');
+        }
+
+        function closeParcelModal() {
+            document.getElementById('parcel-modal').classList.add('hidden');
+        }
+
+        function saveParcel(event) {
+            event.preventDefault();
+            const editId = document.getElementById('parcel-edit-id').value;
+            const name = document.getElementById('parcel-name').value.trim();
+            const crop = document.getElementById('parcel-crop').value.trim();
+            const areaVal = parseFloat(document.getElementById('parcel-area').value);
+            const notes = document.getElementById('parcel-notes').value.trim();
+
+            if (!name) return;
+
+            if (editId) {
+                const p = appState.parcels.find(x => x.id === editId);
+                if (p) {
+                    p.name = name;
+                    p.crop = crop;
+                    if (!isNaN(areaVal)) p.areaHa = areaVal;
+                    p.notes = notes;
+                }
+                showToast('Parcela actualizada.', 'success');
+            } else {
+                const newId = 'parcel_' + Date.now();
+                appState.parcels.push({
+                    id: newId,
+                    name,
+                    crop,
+                    areaHa: isNaN(areaVal) ? 0 : areaVal,
+                    notes,
+                    polygon: [],
+                    createdAt: new Date().toISOString()
+                });
+                appState.activeParcelId = newId;
+                showToast(`Parcela "${name}" creada. Ahora puedes dibujar su límite o cargar puntos GPS.`, 'success');
+            }
+
+            saveState();
+            closeParcelModal();
+            resetMeasurementForm();
+            refreshAllUI();
+        }
+
+        function confirmDeleteParcel() {
+            const p = getActiveParcel();
+            if (appState.parcels.length <= 1) {
+                showToast('Debe existir al menos una parcela.', 'error');
+                return;
+            }
+            closeParcelModal();
+            openConfirmModal(
+                'Eliminar Parcela',
+                `¿Deseas eliminar "${p.name}" y todas sus mediciones georreferenciadas?`,
+                () => {
+                    appState.points = appState.points.filter(pt => pt.parcelId !== p.id);
+                    appState.parcels = appState.parcels.filter(x => x.id !== p.id);
+                    appState.activeParcelId = appState.parcels[0].id;
+                    saveState();
+                    refreshAllUI();
+                    fitParcelBounds();
+                    showToast('Parcela eliminada.', 'info');
+                }
+            );
+        }
+
+        /* =========================================================================
+           10. ANÁLISIS AGRONÓMICO Y GRÁFICOS (CHART.JS)
+           ========================================================================= */
+        function renderAnalyticsCharts() {
+            const pts = getActiveParcelPoints();
+
+            // Llenar selector de punto para comparar
+            const compareSelect = document.getElementById('chart-point-compare');
+            const prevSelected = compareSelect.value;
+            compareSelect.innerHTML = '<option value="">Comparar con punto...</option>';
+            pts.forEach(pt => {
+                const opt = document.createElement('option');
+                opt.value = pt.id;
+                opt.textContent = `${pt.code} (Máx ${pt.maxValKpa} kPa)`;
+                if (pt.id === prevSelected) opt.selected = true;
+                compareSelect.appendChild(opt);
+            });
+
+            // Calcular KPIs
+            const depthKeys = ['d10', 'd20', 'd30', 'd40', 'd50'];
+            const depthLabels = ['0–10 cm', '10–20 cm', '20–30 cm', '30–40 cm', '40–50 cm'];
+            const depthAverages = depthKeys.map(k => {
+                const vals = pts.map(p => p.depths[k]).filter(v => v !== null && v !== undefined);
+                if (vals.length === 0) return 0;
+                return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+            });
+
+            if (pts.length === 0) {
+                document.getElementById('kpi-avg-max').innerHTML = `0 <span class="text-xs font-normal text-slate-500">kPa</span>`;
+                document.getElementById('kpi-avg-psi').textContent = '0 PSI';
+                document.getElementById('kpi-crit-depth').textContent = '—';
+                document.getElementById('kpi-crit-pct').textContent = '0%';
+                document.getElementById('kpi-crit-count').textContent = '0 de 0 muestras';
+                document.getElementById('kpi-status-badge').textContent = 'Sin datos';
+                document.getElementById('recommendation-text').textContent = 'Registra mediciones con tu penetrómetro para generar el perfil vertical y diagnóstico agronómico.';
+            } else {
+                const avgMax = Math.round(pts.reduce((sum, p) => sum + p.maxValKpa, 0) / pts.length);
+                const maxDepthVal = Math.max(...depthAverages);
+                const critDepthIdx = depthAverages.indexOf(maxDepthVal);
+                const critDepthLabel = depthLabels[critDepthIdx];
+
+                const lowCount = pts.filter(p => p.maxValKpa < THRESHOLD_MOD).length;
+                const modCount = pts.filter(p => p.maxValKpa >= THRESHOLD_MOD && p.maxValKpa <= THRESHOLD_HIGH).length;
+                const highCount = pts.filter(p => p.maxValKpa > THRESHOLD_HIGH).length;
+                const critPct = Math.round((highCount / pts.length) * 100);
+
+                document.getElementById('kpi-avg-max').innerHTML = `${avgMax} <span class="text-xs font-normal text-slate-500">kPa</span>`;
+                document.getElementById('kpi-avg-psi').textContent = `${kpaToPsi(avgMax)} PSI`;
+                document.getElementById('kpi-crit-depth').textContent = critDepthLabel;
+                document.getElementById('kpi-crit-pct').textContent = `${critPct}%`;
+                document.getElementById('kpi-crit-count').textContent = `${highCount} de ${pts.length} muestras`;
+
+                const statusEl = document.getElementById('kpi-status-badge');
+                const recEl = document.getElementById('recommendation-text');
+
+                if (critPct >= 35 || maxDepthVal > THRESHOLD_HIGH) {
+                    statusEl.textContent = 'Compactación Alta';
+                    statusEl.className = 'text-lg font-extrabold mt-1 text-red-600';
+                    recEl.innerHTML = `Se detecta <strong>compactación severa</strong> concentrada principalmente en la capa de <strong>${critDepthLabel}</strong> (${maxDepthVal} kPa promedio). El <strong>${critPct}%</strong> del lote supera los 2500 kPa. Se recomienda evaluar descompactación mecánica (escarificador/subsolador) dirigida a las zonas rojas del mapa a una profundidad de trabajo ligeramente superior a ${critDepthLabel}, o rotación intensiva con cultivos de cobertura de raíz pivotante (nabo forrajero / brachiaria).`;
+                } else if (avgMax >= THRESHOLD_MOD || modCount > 0) {
+                    statusEl.textContent = 'Compactación Moderada';
+                    statusEl.className = 'text-lg font-extrabold mt-1 text-amber-600';
+                    recEl.innerHTML = `El lote presenta <strong>compactación moderada</strong> con pico en <strong>${critDepthLabel}</strong> (${maxDepthVal} kPa). Se sugiere manejo biológico mediante cultivos de cobertura (avena negra, nabo forrajero, brachiaria) y control de tráfico de maquinaria en condiciones de humedad adecuada para evitar superar el umbral crítico.`;
+                } else {
+                    statusEl.textContent = 'Condición Óptima';
+                    statusEl.className = 'text-lg font-extrabold mt-1 text-emerald-600';
+                    recEl.innerHTML = `El suelo presenta <strong>excelente condición física</strong> sin restricciones mecánicas significativas para el desarrollo radicular (promedio máximo ${avgMax} kPa). Mantener prácticas de siembra directa y cobertura vegetal.`;
+                }
+
+                // Gráfico 2: Distribución de Zonas
+                const distCtx = document.getElementById('distributionChart').getContext('2d');
+                if (distributionChartInstance) distributionChartInstance.destroy();
+                distributionChartInstance = new Chart(distCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Baja (<1500)', 'Moderada (1500-2500)', 'Crítica (>2500)'],
+                        datasets: [{
+                            data: [lowCount, modCount, highCount],
+                            backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+                            borderWidth: 2,
+                            borderColor: '#ffffff'
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }
+                        }
+                    }
+                });
+            }
+
+            // Gráfico 1: Perfil Vertical de Suelo (Eje Y invertido = Profundidad)
+            const profCtx = document.getElementById('profileChart').getContext('2d');
+            if (profileChartInstance) profileChartInstance.destroy();
+
+            const datasets = [
+                {
+                    label: 'Promedio Parcela (kPa)',
+                    data: depthAverages,
+                    borderColor: '#059669',
+                    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                    borderWidth: 3,
+                    tension: 0.3,
+                    fill: true,
+                    pointRadius: 5,
+                    pointBackgroundColor: '#059669'
+                },
+                {
+                    label: 'Umbral Crítico (2500 kPa)',
+                    data: [2500, 2500, 2500, 2500, 2500],
+                    borderColor: '#ef4444',
+                    borderDash: [6, 6],
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    fill: false
+                }
+            ];
+
+            // Si el usuario seleccionó un punto específico para comparar
+            const selectedPt = pts.find(p => p.id === compareSelect.value);
+            if (selectedPt) {
+                datasets.push({
+                    label: `Punto ${selectedPt.code} (kPa)`,
+                    data: depthKeys.map(k => selectedPt.depths[k] ?? null),
+                    borderColor: '#2563eb',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2.5,
+                    tension: 0.25,
+                    pointRadius: 5,
+                    pointBackgroundColor: '#2563eb'
+                });
+            }
+
+            profileChartInstance = new Chart(profCtx, {
+                type: 'line',
+                data: {
+                    labels: depthLabels,
+                    datasets
+                },
+                options: {
+                    indexAxis: 'y', // Perfil vertical: Profundidad en eje Y, kPa en eje X
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            suggestedMax: 3200,
+                            title: { display: true, text: 'Resistencia a la Penetración (kPa)', font: { weight: 'bold', size: 11 } },
+                            grid: { color: '#f1f5f9' }
+                        },
+                        y: {
+                            title: { display: true, text: 'Profundidad', font: { weight: 'bold', size: 11 } },
+                            grid: { color: '#f1f5f9' }
+                        }
+                    },
+                    plugins: {
+                        legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } }
+                    }
+                }
+            });
+        }
+
+        /* =========================================================================
+           11. TABLA DE DATOS Y EXPORTACIÓN (CSV, GEOJSON, PDF, BACKUP)
+           ========================================================================= */
+        function renderDataTable() {
+            const tbody = document.getElementById('points-table-body');
+            const emptyState = document.getElementById('empty-table-state');
+            const pts = getActiveParcelPoints();
+
+            tbody.innerHTML = '';
+            if (pts.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            pts.forEach(pt => {
+                const color = getCompactionColor(pt.maxValKpa);
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition';
+                tr.innerHTML = `
+                    <td class="py-2.5 px-3 font-bold text-slate-900">${pt.code}</td>
+                    <td class="py-2.5 px-3 font-mono text-[11px] text-slate-500">${pt.lat.toFixed(5)}, ${pt.lng.toFixed(5)}</td>
+                    <td class="py-2.5 px-2 text-center font-mono">${pt.depths.d10 ?? '—'}</td>
+                    <td class="py-2.5 px-2 text-center font-mono">${pt.depths.d20 ?? '—'}</td>
+                    <td class="py-2.5 px-2 text-center font-mono">${pt.depths.d30 ?? '—'}</td>
+                    <td class="py-2.5 px-2 text-center font-mono">${pt.depths.d40 ?? '—'}</td>
+                    <td class="py-2.5 px-2 text-center font-mono">${pt.depths.d50 ?? '—'}</td>
+                    <td class="py-2.5 px-3 text-center">
+                        <span class="px-2 py-0.5 rounded-full text-white font-bold text-xs" style="background:${color}">${pt.maxValKpa}</span>
+                    </td>
+                    <td class="py-2.5 px-3 text-xs text-slate-600">${pt.moisture}</td>
+                    <td class="py-2.5 px-3 text-right no-print whitespace-nowrap">
+                        <button onclick="editPoint('${pt.id}')" class="text-emerald-600 hover:bg-emerald-50 p-1.5 rounded-lg" title="Editar">
+                            <i class="fa-solid fa-pen"></i>
+                        </button>
+                        <button onclick="confirmDeletePoint('${pt.id}')" class="text-red-500 hover:bg-red-50 p-1.5 rounded-lg" title="Eliminar">
+                            <i class="fa-solid fa-trash"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function downloadFile(content, filename, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function exportCSV() {
+            const parcel = getActiveParcel();
+            const pts = getActiveParcelPoints();
+            if (pts.length === 0) {
+                showToast('No hay puntos para exportar.', 'error');
+                return;
+            }
+            const headers = ['Parcela', 'Codigo', 'Fecha', 'Latitud', 'Longitud', '0-10cm_kPa', '10-20cm_kPa', '20-30cm_kPa', '30-40cm_kPa', '40-50cm_kPa', 'Max_kPa', 'Max_PSI', 'Clasificacion', 'Humedad', 'Observaciones'];
+            const rows = pts.map(pt => [
+                `"${parcel.name}"`,
+                pt.code,
+                new Date(pt.timestamp).toLocaleString('es-PY'),
+                pt.lat,
+                pt.lng,
+                pt.depths.d10 ?? '',
+                pt.depths.d20 ?? '',
+                pt.depths.d30 ?? '',
+                pt.depths.d40 ?? '',
+                pt.depths.d50 ?? '',
+                pt.maxValKpa,
+                kpaToPsi(pt.maxValKpa),
+                getCompactionLabel(pt.maxValKpa),
+                `"${pt.moisture}"`,
+                `"${(pt.notes || '').replace(/"/g, '""')}"`
+            ].join(','));
+
+            // BOM UTF-8 para abrir tildes correctamente en Excel
+            const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+            downloadFile(csv, `Compactacion_${parcel.name.replace(/\s+/g, '_')}.csv`, 'text/csv;charset=utf-8;');
+            showToast('Archivo CSV descargado.', 'success');
+        }
+
+        function exportGeoJSON() {
+            const parcel = getActiveParcel();
+            const pts = getActiveParcelPoints();
+            const features = [];
+
+            // Incluir polígono de la parcela si existe
+            if (parcel.polygon && parcel.polygon.length >= 3) {
+                const ring = parcel.polygon.map(c => [c[1], c[0]]);
+                ring.push(ring[0]); // Cerrar anillo GeoJSON
+                features.push({
+                    type: 'Feature',
+                    properties: {
+                        tipo: 'parcela',
+                        nombre: parcel.name,
+                        cultivo: parcel.crop,
+                        area_ha: parcel.areaHa
+                    },
+                    geometry: {
+                        type: 'Polygon',
+                        coordinates: [ring]
+                    }
+                });
+            }
+
+            // Incluir puntos de penetrómetro
+            pts.forEach(pt => {
+                features.push({
+                    type: 'Feature',
+                    properties: {
+                        tipo: 'muestra_compactacion',
+                        codigo: pt.code,
+                        fecha: pt.timestamp,
+                        d10_kpa: pt.depths.d10,
+                        d20_kpa: pt.depths.d20,
+                        d30_kpa: pt.depths.d30,
+                        d40_kpa: pt.depths.d40,
+                        d50_kpa: pt.depths.d50,
+                        max_kpa: pt.maxValKpa,
+                        clasificacion: getCompactionLabel(pt.maxValKpa),
+                        humedad: pt.moisture,
+                        notas: pt.notes
+                    },
+                    geometry: {
+                        type: 'Point',
+                        coordinates: [pt.lng, pt.lat]
+                    }
+                });
+            });
+
+            const geojson = { type: 'FeatureCollection', features };
+            downloadFile(JSON.stringify(geojson, null, 2), `MapaAgronomico_${parcel.name.replace(/\s+/g, '_')}.geojson`, 'application/geo+json');
+            showToast('GeoJSON listo para QGIS / SIG.', 'success');
+        }
+
+        function exportFullBackup() {
+            downloadFile(JSON.stringify(appState, null, 2), `AgroCompacta_Respaldo_${new Date().toISOString().slice(0, 10)}.json`, 'application/json');
+            showToast('Respaldo JSON descargado.', 'success');
+        }
+
+        function importFullBackup(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (data && Array.isArray(data.parcels) && Array.isArray(data.points)) {
+                        appState = data;
+                        saveState();
+                        refreshAllUI();
+                        fitParcelBounds();
+                        showToast('Respaldo restaurado correctamente.', 'success');
+                    } else {
+                        showToast('El archivo JSON no tiene un formato válido.', 'error');
+                    }
+                } catch (err) {
+                    showToast('Error al leer el archivo de respaldo.', 'error');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function printAgronomicReport() {
+            const parcel = getActiveParcel();
+            document.getElementById('print-parcel-meta').textContent =
+                `Parcela: ${parcel.name} | Cultivo: ${parcel.crop || 'N/D'} | Superficie: ${parcel.areaHa} ha | Fecha: ${new Date().toLocaleDateString('es-PY')}`;
+            renderAnalyticsCharts();
+            setTimeout(() => {
+                if (map) map.invalidateSize();
+                window.print();
+            }, 300);
+        }
+
+        /* =========================================================================
+           12. NAVEGACIÓN, MODALES Y SINCRONIZACIÓN DE UI
+           ========================================================================= */
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-section').forEach(sec => sec.classList.add('hidden'));
+            const activeSec = document.getElementById('tab-' + tabName);
+            if (activeSec) activeSec.classList.remove('hidden');
+
+            // Actualizar botones Desktop
+            document.querySelectorAll('.nav-btn-desktop').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.add('border-emerald-400', 'text-white', 'font-semibold');
+                    btn.classList.remove('border-transparent', 'text-emerald-200');
+                } else {
+                    btn.classList.remove('border-emerald-400', 'text-white', 'font-semibold');
+                    btn.classList.add('border-transparent', 'text-emerald-200');
+                }
+            });
+
+            // Actualizar botones Móvil
+            document.querySelectorAll('.nav-btn-mobile').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.add('text-emerald-700', 'font-bold', 'bg-emerald-50');
+                    btn.classList.remove('text-slate-500', 'font-medium');
+                } else {
+                    btn.classList.remove('text-emerald-700', 'font-bold', 'bg-emerald-50');
+                    btn.classList.add('text-slate-500', 'font-medium');
+                }
+            });
+
+            if (tabName === 'map' && map) {
+                setTimeout(() => {
+                    map.invalidateSize();
+                    updateMapVisuals();
+                }, 120);
+            } else if (tabName === 'analytics') {
+                renderAnalyticsCharts();
+            } else if (tabName === 'data') {
+                renderDataTable();
+            }
+        }
+
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            const btn = document.getElementById('confirm-action-btn');
+            btn.onclick = () => {
+                closeConfirmModal();
+                onConfirm();
+            };
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+        }
+
+        function refreshAllUI() {
+            populateParcelSelector();
+            const parcel = getActiveParcel();
+            const pts = getActiveParcelPoints();
+
+            document.getElementById('info-parcel-name').textContent = parcel ? parcel.name : '—';
+            document.getElementById('info-parcel-crop').textContent = parcel && parcel.crop ? `Cultivo: ${parcel.crop}` : 'Sin cultivo asignado';
+            document.getElementById('info-parcel-area').textContent = `${parcel ? (parcel.areaHa || 0) : 0} ha`;
+            document.getElementById('info-parcel-points').textContent = `${pts.length} pts`;
+
+            updateMapVisuals();
+            renderAnalyticsCharts();
+            renderDataTable();
+        }
+
+        /* =========================================================================
+           13. ARRANQUE DE LA APLICACIÓN
+           ========================================================================= */
+        function registerDynamicManifest() {
+            try {
+                const iconSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%23064e3b'/%3E%3Ccircle cx='256' cy='210' r='90' fill='none' stroke='%2334d399' stroke-width='28'/%3E%3Ccircle cx='256' cy='210' r='28' fill='%2334d399'/%3E%3Cpath d='M120 355h272M155 405h202' stroke='%23a7f3d0' stroke-width='26' stroke-linecap='round'/%3E%3C/svg%3E";
+                const manifest = {
+                    name: 'AgroCompacta GPS',
+                    short_name: 'AgroCompacta',
+                    start_url: window.location.href,
+                    display: 'standalone',
+                    background_color: '#f8fafc',
+                    theme_color: '#064e3b',
+                    icons: [{ src: iconSvg, sizes: '512x512', type: 'image/svg+xml' }]
+                };
+                const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                const link = document.createElement('link');
+                link.rel = 'manifest';
+                link.href = URL.createObjectURL(blob);
+                document.head.appendChild(link);
+            } catch (e) {
+                console.warn('No se pudo registrar el manifest dinámico:', e);
+            }
+        }
+
+        window.onload = function () {
+            registerDynamicManifest();
+            loadState();
+            initMap();
+            resetMeasurementForm();
+            refreshAllUI();
+            fitParcelBounds();
+        };
+    </script>
+</body>
+</html>
